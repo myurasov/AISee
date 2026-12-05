@@ -313,6 +313,8 @@ def start_model(entry: dict, hf_token: str | None = None) -> None:
         "-p", f"{port}:{port}",
     ]
     args += _jit_cache_args(entry["image"])
+    for k, v in catalog.serving_env(entry).items():
+        args += ["-e", f"{k}={v}"]
     if hf_token:
         args += ["-e", f"HF_TOKEN={hf_token}", "-e", f"HUGGING_FACE_HUB_TOKEN={hf_token}"]
     args += [entry["image"]] + serve

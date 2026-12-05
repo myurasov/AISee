@@ -91,6 +91,13 @@ def known(slug: str) -> dict:
     return CATALOG.get(slug) or RETIRED.get(slug) or {}
 
 
+def serving_env(entry: dict) -> dict:
+    """Extra environment for a model's serving container: the TOML's own env table when
+    set, else the catalog's - decided at use."""
+    v = entry["env"] if "env" in entry else known(entry.get("slug", "")).get("env")
+    return {str(k): str(x) for k, x in (v or {}).items()}
+
+
 def host_mem_gib(entry: dict) -> float:
     """Host RAM a model keeps outside its GPU slice (Qwen4's n-gram embedding table): the
     TOML's own host_mem_gib when set, else the catalog's - decided at use."""
