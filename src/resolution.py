@@ -53,6 +53,8 @@ _CATALOG_FALLBACKS: dict[str, dict] = {
                     "still_min": 65536, "still_max": 16777216, "video_total": 25165824},
     "qwen3-5-9b": {"scheme": "qwen3", "patch": 16, "merge": 2, "tps": 2,
                    "still_min": 65536, "still_max": 16777216, "video_total": 25165824},
+    "qwen4-35b-a3b": {"scheme": "qwen3", "patch": 16, "merge": 2, "tps": 2,
+                      "still_min": 65536, "still_max": 16777216, "video_total": 25165824},
     "cosmos-reason2-8b": {"scheme": "qwen3", "patch": 16, "merge": 2, "tps": 2,
                           "still_min": 65536, "still_max": 16777216,
                           "video_total": 25165824},
