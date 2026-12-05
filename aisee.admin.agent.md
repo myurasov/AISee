@@ -201,7 +201,7 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   `model stop <slug>` (`model install --arg` would replace the catalog's flags, not add to
   them). Models installed before their catalog entry existed (by HF id on 1.1.0a3) keep the
   flags they were installed with - reinstall them by slug to get the catalog's.
-- Qwen4 (`qwen4-35b-a3b`, added 2026-12; validated on an RTX PRO 6000 only): the FP8
+- Qwen4 (`qwen4-35b-a3b`, added 2026-12; validated on an RTX PRO 6000 and a GB10): the FP8
   checkpoint serves from vLLM's own `vllm/vllm-openai:qwen4` image (vLLM main - no vLLM
   release or NGC image runs Qwen4 yet), so it does not follow the NGC default image. Thinking
   works as on the Qwen3.5 family, and its catalog flags turn prefix caching on. Besides its
@@ -287,8 +287,8 @@ RTX PRO 6000 Blackwell -> 96, DGX Spark GB10 (unified) -> 120u, H200 -> 141:
 (No catalog vision model fits a 16 GB card. Computed with the exact install logic from the
 component table; audio models are not context-sized - parakeet needs ~7 GiB and pyannote
 ~4 GiB on any GPU. `qwen4-35b-a3b` also needs ~23 GiB of host RAM on any GPU, and only its
-96 GB result is measured. The entries retired in 1.1.0b1 - the Qwen3-VL trio and Nemotron-Nano -
-keep the sizing they were installed with; README lists their successors.)
+96 GB and 120u results are measured. The entries retired in 1.1.0b1 - the Qwen3-VL trio and
+Nemotron-Nano - keep the sizing they were installed with; README lists their successors.)
 
 **Changing the configuration.** Reinstall with overrides - reinstalling preserves the
 port, idle_timeout, and default flag, and recomputes everything else consistently

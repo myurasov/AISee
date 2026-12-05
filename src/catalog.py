@@ -284,11 +284,13 @@ CATALOG: dict[str, dict] = {
                      "watch: 25 s vs 170 s on an RTX PRO 6000). Faster image and video prefill.",
         "weaknesses": "Counts objects less reliably than the 3.6 (most of its few losses on "
                       "AISee's own items were counting questions); on those items it scored a "
-                      "little below the 3.6 (0.87 vs 0.89 thinking off, 0.91 vs 0.95 on).",
+                      "little below the 3.6 with thinking off (0.87 vs 0.89 on an RTX PRO 6000, "
+                      "0.86 vs 0.88 on a GB10), and with thinking on the two hosts disagreed "
+                      "(0.91 vs 0.95, 0.94 vs 0.89): no gap is significant.",
         "pitfalls": "Holds ~23 GiB of host RAM besides the GPU slice (its n-gram table). Serves on "
                     "vLLM's qwen4 image (vLLM main) with --trust-remote-code and "
-                    "--reasoning-parser qwen4. Validated on an RTX PRO 6000 only. First install "
-                    "downloads ~60 GB.",
+                    "--reasoning-parser qwen4. Validated on an RTX PRO 6000 and a GB10. First "
+                    "install downloads ~60 GB.",
     },
     "cosmos-reason2-8b": {
         "hf_id": "nvidia/Cosmos-Reason2-8B",
