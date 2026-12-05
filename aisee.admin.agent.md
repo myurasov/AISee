@@ -213,8 +213,8 @@ cleanly, container restarts) rather than the host or the VLM. The ASR app's GPU 
 not grow with the recording (bf16, 5-minute windows: 3.5-4.7 GiB peak up to 2.5 hours, inside
 its 7 GiB mem_gib), so hour-scale transcriptions run next to a resident vision model; on
 unified-memory hosts AISee also caps its PyTorch allocator at mem_gib - 1 GiB
-(ASR_MEM_CAP_GIB), so a runaway job fails with an out-of-memory error instead of starving
-the host. Upgrading from 1.1.0b2 or earlier: the API stops a
+(ASR_MEM_CAP_GIB), so a runaway job fails with "GPU out of memory" (task `error.hint` says
+what to free) instead of starving the host. Upgrading from 1.1.0b2 or earlier: the API stops a
 running ASR container of the old build (`aisee/audio-nemo:1`) when it starts, and the next
 transcription builds `aisee/audio-nemo:2` (seconds when the old image's layers are still on
 the host) - installed entries move to it unless pinned with `--image`.

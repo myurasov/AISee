@@ -60,7 +60,8 @@ host/port, guarded by the consumer token, with consumer capabilities only: tools
    and for `watch` a `chunk: {i, n, t_start, t_end}` counter.
 3. **`model_loading` can take minutes** (cold model start; the largest models take ~9 minutes on
    first load). This is normal - keep polling; `progress.detail` explains what is happening.
-4. Read `result` when `status == "done"`; on `failed`, `error.message` says why.
+4. Read `result` when `status == "done"`; on `failed`, `error.message` says why and
+   `error.hint` (when not empty) what to do about it.
    `timings` breaks the run down (`model_load_s`, `media_prep_s`, `inference_s`) and, once
    terminal, includes `total_s` - the wall-clock seconds from submission to finish.
 
@@ -112,6 +113,8 @@ Expect roughly realtime/30 or faster for transcription on this class of host (a 
 in ~2-5 min); diarization adds a similar order. Recording length does not change the memory a
 transcription needs: the ASR engine works through long recordings in overlapping 5-minute
 windows, so a 3-hour file runs next to a resident vision model as well as a short clip does.
+If the GPU is out of memory anyway, the task fails with "GPU out of memory ..." and
+`error.hint` says what to free.
 
 Answer budgets (`max_tokens`): when not passed per call, defaults are per kind - `assert` 1024,
 `watch` 4096 per chunk (the final cross-chunk synthesis gets the `look` budget, since its

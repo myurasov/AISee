@@ -859,7 +859,8 @@ class Core:
                 self._process(task)
             except Exception as e:  # never kill the worker on a task error
                 self.store.update(task["id"], status="failed",
-                                  error={"message": str(e)[:2000], "hint": ""})
+                                  error={"message": str(e)[:2000],
+                                         "hint": str(getattr(e, "hint", "") or "")[:1000]})
             finally:
                 self._cancel.discard(task["id"])  # a hint no check consumed (abandoned start)
 

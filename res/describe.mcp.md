@@ -50,7 +50,8 @@ was on). One-call downloads: `GET {{api_base}}/v1/tasks/{id}/archive` zips every
 `results-<id>.json`. Long recordings take minutes (expect ~realtime/30 or
 faster for ASR) - pass `wait=false` and poll `get_task`. Recording length does not change the
 memory a transcription needs (the ASR engine works in overlapping 5-minute windows), so a
-3-hour file runs next to a resident vision model as well as a short clip does.
+3-hour file runs next to a resident vision model as well as a short clip does. A failed call
+returns `status: failed` with `error`, and `hint` when AISee knows what helps.
 
 ## Uploading media from your machine
 

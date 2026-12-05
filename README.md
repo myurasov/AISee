@@ -111,8 +111,8 @@ Video can be sent as sampled frames (`--frames N` spread evenly, or `--fps R`) o
 itself (`--native`, for models that support it). `--context "..."` / `--context-file f.txt`
 passes background the model can't see in the pixels ("the left panel is the scene tree").
 `--no-wait` prints the task id and returns; `aisee task show <id>` polls it later. The task id,
-progress, timing summaries and `FAILED:` lines go to stderr, so stdout holds only the answer,
-JSON or transcript - safe to redirect or parse.
+progress, timing summaries and `FAILED:` lines (plus a `hint:` when the server has one) go to
+stderr, so stdout holds only the answer, JSON or transcript - safe to redirect or parse.
 
 ## Installing Models
 

@@ -29,6 +29,8 @@ def _e(msg: str) -> None:
 def _failed(t: dict) -> None:
     err = t.get("error") or {}
     _e(f"FAILED: {err.get('message') or 'unknown error'}")
+    if err.get("hint"):
+        _e(f"  hint: {err['hint']}")
 
 
 def _listen_line() -> str:

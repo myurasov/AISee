@@ -113,6 +113,22 @@ def pcm_sha256(wav: str | Path) -> str:
 
 # ---------------- engine clients (localhost containers) ----------------
 
+class EngineError(RuntimeError):
+    """An engine failure with advice for the caller (the task's error.hint)."""
+
+    def __init__(self, message: str, hint: str = ""):
+        super().__init__(message)
+        self.hint = hint
+
+
+def _error_body(r: httpx.Response) -> dict:
+    try:
+        d = r.json()
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
 def asr_transcribe(port: int, wav: Path, timeout: float) -> dict:
     try:
         with open(wav, "rb") as f:
@@ -120,12 +136,27 @@ def asr_transcribe(port: int, wav: Path, timeout: float) -> dict:
                            files={"file": (wav.name, f, "audio/wav")},
                            data={"timestamps": "true"}, timeout=timeout)
     except httpx.HTTPError as e:
-        raise RuntimeError(
+        raise EngineError(
             f"ASR engine connection failed mid-transcription ({e}); the container "
-            "may have been killed (memory cap?) - check `aisee model logs` and "
-            "`docker inspect` OOMKilled") from e
+            "may have been killed (memory cap?)",
+            hint="check `aisee model logs <asr model>` and `docker inspect` (OOMKilled), "
+                 "then retry") from e
+    if r.status_code == 507:
+        # the serving app's structured out-of-memory answer
+        d = _error_body(r)
+        cap = f", capped at {d['cap_gib']:g} GiB" if d.get("cap_gib") else ""
+        raise EngineError(
+            f"GPU out of memory transcribing {float(d.get('audio_s') or 0) / 60:.0f} min of "
+            f"audio ({str(d.get('detail') or 'CUDA out of memory').rstrip('.')}; ASR peak "
+            f"{d.get('peak_gib', '?')} GiB{cap}; {d.get('free_gib', '?')} GiB of GPU memory "
+            "free after cleanup)",
+            hint="The ASR model needs about the same few GiB at any recording length: free GPU "
+                 "memory (stop a resident model, or let it idle-unload) and retry, or use a "
+                 "host with more free GPU memory.")
     if r.status_code != 200:
-        raise RuntimeError(f"ASR engine HTTP {r.status_code}: {r.text[:500]}")
+        d = _error_body(r)
+        raise RuntimeError(f"ASR engine HTTP {r.status_code}: "
+                           f"{d.get('detail') or r.text[:500]}")
     return r.json()
 
 

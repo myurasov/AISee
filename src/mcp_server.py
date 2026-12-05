@@ -62,8 +62,9 @@ def _query(kind: str, media: list[str], params: dict, wait: bool = True) -> dict
         return {"task_id": tid, "hint": "poll get_task(task_id) until status is terminal"}
     t = c.wait(tid)
     if t["status"] != "done":
-        return {"task_id": tid, "status": t["status"],
-                "error": (t.get("error") or {}).get("message")}
+        err = t.get("error") or {}
+        return {"task_id": tid, "status": t["status"], "error": err.get("message"),
+                **({"hint": err["hint"]} if err.get("hint") else {})}
     return {"task_id": tid, "status": "done", "result": t["result"],
             "timings": t.get("timings")}
 
