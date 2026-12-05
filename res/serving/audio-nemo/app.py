@@ -54,9 +54,11 @@ from omegaconf import open_dict  # noqa: E402
 
 print(f"loading {args.model} ...", flush=True)
 t0 = time.time()
-MODEL = nemo_asr.models.ASRModel.from_pretrained(model_name=args.model)
-# bf16 halves every activation; it changed 1-3 words in ~2,000 against fp32
-MODEL = MODEL.cuda().eval().to(torch.bfloat16)
+MODEL = nemo_asr.models.ASRModel.from_pretrained(model_name=args.model,
+                                                 map_location=torch.device("cpu"))
+# bf16 halves every activation; it changed 1-3 words in ~2,000 against fp32. Cast before the
+# move, so the GPU never holds (or caches) the fp32 copy
+MODEL = MODEL.to(torch.bfloat16).cuda().eval()
 print(f"model loaded in {time.time() - t0:.1f}s", flush=True)
 
 # TDT word times come from token durations. NeMo 2.5.3's transcribe(timestamps=True) also
@@ -170,13 +172,16 @@ def _segments(words: list[dict]) -> list[dict]:
              "text": " ".join(w["word"] for w in s)} for s in segs]
 
 
-def _release() -> None:
-    """Hand a job's GPU memory back: NeMo's CUDA-graph decoder keeps its buffers between
-    calls, sized by the longest input so far; then collect and trim the cache."""
-    try:
-        MODEL.decoding.decoding.decoding_computer.reset_cuda_graphs_state()
-    except AttributeError:
-        pass  # no CUDA-graph decoder in this model / NeMo version
+def _release(failed: bool) -> None:
+    """Hand a job's GPU memory back. NeMo's CUDA-graph decoder keeps its state between calls,
+    sized by the longest input so far - a few MiB at the window length, so it stays: each
+    rebuild leaks ~18 MiB of captured graph memory (NeMo 2.5.3). After a failed job it may be
+    half-built, so it goes."""
+    if failed:
+        try:
+            MODEL.decoding.decoding.decoding_computer.reset_cuda_graphs_state()
+        except AttributeError:
+            pass  # no CUDA-graph decoder in this model / NeMo version
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -188,20 +193,24 @@ def _transcribe(path: str) -> dict:
     with _lock:
         torch.cuda.reset_peak_memory_stats()
         t0 = time.time()
+        failed = True
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 files = [path] if len(spans) == 1 else _cut(path, spans, tmp)
                 words = _stitch(spans, _decode(files))
+            failed = False
         except torch.OutOfMemoryError as e:
             # keep the message, not the exception: its traceback pins the failed frames
             oom = str(e).split(" GPU ")[0]  # "CUDA out of memory. Tried to allocate 2.00 GiB."
         finally:
             wall = time.time() - t0
-            _release()
+            _release(failed)
         peak = torch.cuda.max_memory_reserved() / GIB
         held = torch.cuda.memory_reserved() / GIB
+        live = torch.cuda.memory_allocated() / GIB
     print(f"job: {dur / 60:.1f} min in {len(spans)} window(s), {wall:.1f} s, peak {peak:.2f} GiB, "
-          f"{held:.2f} GiB held after" + (f" - OUT OF MEMORY: {oom}" if oom else ""), flush=True)
+          f"{held:.2f} GiB held after ({live:.2f} allocated)"
+          + (f" - OUT OF MEMORY: {oom}" if oom else ""), flush=True)
     if oom:
         raise OutOfMemory({"error": "cuda_oom", "detail": oom, "audio_s": round(dur, 1),
                            "windows": len(spans), "peak_gib": round(peak, 2),
