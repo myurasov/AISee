@@ -319,17 +319,19 @@ CATALOG: dict[str, dict] = {
         "capabilities": ["transcribe"],
         "gpu_frac": 0.06,   # fallback only: the capacity check reads mem_gib
         # the process at its peak, at any recording length: bf16 weights plus one 5-min
-        # window (3.5-4.7 GiB reserved by PyTorch, up to 153 min; GB10 and RTX PRO 6000,
-        # 2026-12) and the CUDA context. On unified-memory hosts the serving app caps
-        # PyTorch at mem_gib - 1 GiB (dockerctl)
+        # window and the CUDA context (at most 3.4 GiB reserved by PyTorch, 4.2 GiB for the
+        # process, up to 153 min; GB10 and RTX PRO 6000, 2026-12), with headroom. On
+        # unified-memory hosts the serving app caps PyTorch at mem_gib - 1 GiB (dockerctl)
         "mem_gib": 7,
         "mem_limit": "16g",  # host RAM: 3-5 GiB measured up to 153 min
         "concurrency": 1,   # one GPU job at a time (unified-memory discipline)
         "load_timeout": 5400,  # first start may build the serving image on the host
         "license": "CC-BY-4.0",
         "strengths": "Recommended ASR default. 25 languages incl. Russian/Ukrainian; native "
-                     "word/segment timestamps; 12-87x realtime on GB10; zero hallucination "
-                     "loops on crowded/degraded meeting audio where Whisper variants looped.",
+                     "word/segment timestamps; ~40x realtime on GB10 beside a busy vision "
+                     "model (~230x when it is idle), 250-320x on RTX PRO 6000; zero "
+                     "hallucination loops on crowded/degraded meeting audio where Whisper "
+                     "variants looped.",
         "weaknesses": "No speaker labels by itself (pair with the diarization model); "
                       "language is auto-detected per file, not per segment.",
         "pitfalls": "Recordings longer than 5 min are transcribed in overlapping 5-min "
