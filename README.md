@@ -85,7 +85,7 @@ downloaded weights.
 ## Quick Start
 
 ```bash
-./aisee model install qwen3-6-35b-a3b
+./aisee model install qwen4-35b-a3b
 ./aisee assert shot.png -e "the Start button is visible and enabled"
 ```
 
@@ -137,10 +137,10 @@ locally built images. Installing by slug applies the serving flags each one need
 
 | Slug | GPU memory | Context | Notes |
 |---|---|---|---|
-| `qwen3-6-35b-a3b` | 78 GiB | 256k | the default: MoE (~3B active), thinking per call; beat both Qwen3-VL-30B-A3B checkpoints it replaced (+5 points on AISee's items with thinking off, same per-token speed); hybrid attention (small KV cache) |
+| `qwen4-35b-a3b` | 48 GiB + ~23 GiB host RAM | 256k | the default (since 1.2.1): Qwen4 (2026-12), served FP8: same MoE shape (~3B active) and thinking switch as the 3.6 in ~30 GiB less GPU memory; level with it on AISee's benchmark (RTX PRO 6000 and GB10), ahead on the public suites with thinking on (0.89 vs 0.84) with a third of the thinking tokens; weaker at counting; keeps its 20B n-gram table in host RAM; vLLM's qwen4 image |
+| `qwen3-6-35b-a3b` | 78 GiB | 256k | the default before 1.2.1: MoE (~3B active), thinking per call; beat both Qwen3-VL-30B-A3B checkpoints it replaced (+5 points on AISee's items with thinking off, same per-token speed); hybrid attention (small KV cache) |
 | `qwen3-8-27b` | 76 GiB | 256k | dense and deeper, thinking per call: as accurate as the Qwen3-VL-32B it replaced, video prefill ~3.7x faster on GB10; still ~27 s per assert on GB10 |
 | `qwen3-5-9b` | 32 GiB | 256k | small dense 9B with thinking per call, served with MTP speculative decoding (its own draft head: ~20% faster calls, same answers); 6-12 points above the Nemotron-Nano-12B-VL it replaced |
-| `qwen4-35b-a3b` | 48 GiB + ~23 GiB host RAM | 256k | Qwen4 (2026-12), served FP8: same MoE shape (~3B active) and thinking switch as the 3.6 in ~30 GiB less GPU memory; level with it on AISee's benchmark (RTX PRO 6000 and GB10), ahead on the public suites with thinking on (0.89 vs 0.84) with a third of the thinking tokens; weaker at counting; keeps its 20B n-gram table in host RAM; vLLM's qwen4 image |
 | `cosmos-reason2-8b` | 66 GiB | 256k | temporal / physical video reasoning |
 | `cosmos3-nano` | 72 GiB | 256k | video reasoning with correct OCR; ~9 min cold load; omni serving image |
 | `cosmos3-super` | 102 GiB | 256k/128k | the 64B omnimodel's 32B Reasoner tower only (no generation); 256k on GB10, 128k on 96 GB; ~130 GB first download; needs a vLLM >= 0.24 image |
