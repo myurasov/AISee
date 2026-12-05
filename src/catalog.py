@@ -275,7 +275,8 @@ CATALOG: dict[str, dict] = {
         "thinking_toggle": True,
         "load_timeout": 3600,
         "license": "Apache-2.0",
-        "strengths": "Successor to qwen3-6-35b-a3b (Qwen4, 2026-12): the same MoE shape (~3B "
+        "strengths": "The recommended default since 1.2.1 (Qwen4, 2026-12), after "
+                     "qwen3-6-35b-a3b: the same MoE shape (~3B "
                      "active params, thinking per call), served FP8 in ~48 GiB of GPU memory - "
                      "about 30 GiB less than the 3.6, which leaves room for the audio models or "
                      "a second model. Thinking off it matched the 3.6 on AISee's benchmark; "
@@ -534,7 +535,7 @@ RETIRED: dict[str, dict] = {
     },
 }
 
-RECOMMENDED_DEFAULT = "qwen3-6-35b-a3b"
+RECOMMENDED_DEFAULT = "qwen4-35b-a3b"  # since 1.2.1; qwen3-6-35b-a3b before
 
 # capability -> task kinds it serves (vision models carry no capabilities field and
 # implicitly serve look/assert/watch)

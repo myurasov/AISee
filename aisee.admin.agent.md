@@ -201,7 +201,9 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   `model stop <slug>` (`model install --arg` would replace the catalog's flags, not add to
   them). Models installed before their catalog entry existed (by HF id on 1.1.0a3) keep the
   flags they were installed with - reinstall them by slug to get the catalog's.
-- Qwen4 (`qwen4-35b-a3b`, added 2026-12; validated on an RTX PRO 6000 and a GB10): the FP8
+- Qwen4 (`qwen4-35b-a3b`, added 2026-12; validated on an RTX PRO 6000 and a GB10) is the
+  recommended default since 1.2.1 (catalog `RECOMMENDED_DEFAULT`; a host's default changes only
+  with `model default qwen4-35b-a3b`, after `model install qwen4-35b-a3b`). The FP8
   checkpoint serves from vLLM's own `vllm/vllm-openai:qwen4` image (vLLM main - no vLLM
   release or NGC image runs Qwen4 yet), so it does not follow the NGC default image. Thinking
   works as on the Qwen3.5 family, and its catalog flags turn prefix caching on. Besides its
