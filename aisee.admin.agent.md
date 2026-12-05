@@ -132,6 +132,13 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   container that was already running when you upgraded keeps its old image until it is
   recreated - `model list` shows `(still on <image>)`; `model stop <slug>` switches it on
   the next query (models with `idle_timeout = 0` never switch by themselves).
+- ASR serving build: upgrading from 1.1.0b2 or earlier moves the ASR model from
+  `aisee/audio-nemo:1` (whole files, fp32) to a new local build, `aisee/audio-nemo:2` (bf16,
+  5-minute windows); installed entries follow unless pinned with `--image`, and an entry's
+  `mem_limit` still at the old default (40g) becomes 16g. When the API starts it stops a
+  running container of the old build, so no job reaches the old app; the next transcription
+  builds the new image - run `model start parakeet-tdt-0-6b-v3` after upgrading to build it
+  ahead (~10-20 min one-time; 17 min on a host using Docker's containerd image store).
 - Pinning / rollback: `--image I` at install pins a model to I (`(pinned)` in the install
   output). A reinstall recomputes every setting and drops hand edits (e.g. a tuned
   `max_images`), and a reinstall without `--image` unpins. To pin or roll back WITHOUT
@@ -214,10 +221,7 @@ not grow with the recording (bf16, 5-minute windows: 3.5-4.7 GiB peak up to 2.5 
 its 7 GiB mem_gib), so hour-scale transcriptions run next to a resident vision model; on
 unified-memory hosts AISee also caps its PyTorch allocator at mem_gib - 1 GiB
 (ASR_MEM_CAP_GIB), so a runaway job fails with "GPU out of memory" (task `error.hint` says
-what to free) instead of starving the host. Upgrading from 1.1.0b2 or earlier: the API stops a
-running ASR container of the old build (`aisee/audio-nemo:1`) when it starts, and the next
-transcription builds `aisee/audio-nemo:2` (seconds when the old image's layers are still on
-the host) - installed entries move to it unless pinned with `--image`.
+what to free) instead of starving the host.
 
 ## Sizing models per GPU (context, image budgets, memory)
 
