@@ -194,7 +194,12 @@ logs/default, the same registry TOMLs, idle-timeout unload, and auto-load on fir
 identically. They differ in serving: instead of vLLM they run small FastAPI apps in locally
 built images (`aisee/audio-nemo`, `aisee/audio-pyannote`; built automatically from
 `res/serving/` on the first start, ~10-20 min one-time), sized honestly (7 + 4 GiB) so
-they co-reside comfortably next to a vision model. Both containers
+they co-reside comfortably next to a vision model. The ASR app keeps that size at any
+recording length: bf16 weights, word timestamps without NeMo's alignment buffers, and long
+recordings in overlapping 5-minute windows (peak 3.5-4.7 GiB from 5 minutes to 2.5 hours,
+the same word error rate as whole-file transcription). On unified-memory hosts its PyTorch
+allocator is also capped at its `mem_gib` less 1 GiB, so a runaway job fails with an error
+instead of starving the host. Both containers
 GPU-gate at startup: if inference is not actually running on CUDA (the classic ARM64 failure
 mode is a silent CPU fallback), the container exits loudly instead of serving 30-120x slower.
 The first model installed for a capability becomes that capability's default

@@ -11,6 +11,12 @@ DEFAULT_IMAGE = "nvcr.io/nvidia/vllm:26.08-py3"  # vLLM 0.27.1 (26.06 was 0.22.1
 # earlier defaults, still recorded in registry TOMLs on hosts installed before the bump;
 # the registry maps them to DEFAULT_IMAGE at read time so an upgrade reaches installed models
 LEGACY_DEFAULT_IMAGES = ("nvcr.io/nvidia/vllm:26.06-py3",)
+# audio serving builds earlier releases installed, with the settings they installed: an entry
+# still on one moves to its catalog entry's current build, and a listed setting it still holds
+# follows the catalog (registry._upgrade_image); a running container of one is stopped when
+# the API starts, so the next job starts the current build (tasks.Core.start_background).
+# audio-nemo:1 transcribed whole files in fp32 with alignment logits (peaks of 40+ GiB)
+SUPERSEDED_AUDIO_BUILDS = {"aisee/audio-nemo:1": {"mem_limit": "40g"}}
 
 # Serving requirements are stated in absolute GiB (mem_gib) and adapted to the detected
 # GPU at install time (registry.gpu_profile / fit_max_model_len): the serving fraction is
@@ -307,15 +313,17 @@ CATALOG: dict[str, dict] = {
     # the capacity check allows co-residency next to a resident VLM.
     "parakeet-tdt-0-6b-v3": {
         "hf_id": "nvidia/parakeet-tdt-0.6b-v3",
-        "image": "aisee/audio-nemo:1",
+        "image": "aisee/audio-nemo:2",
         "engine": "nemo-asr",
         "modality": "audio",
         "capabilities": ["transcribe"],
-        "gpu_frac": 0.06,   # ~5 GB resident (transducer: no KV cache)
-        "mem_gib": 7,       # steady-state; long-form transients bounded by mem_limit
-        # long-form ASR peaks high in HOST RAM: timestamp alignment on a 79-min file
-        # hit ~16 GB anon rss (measured); the cap is the contained-failure bound
-        "mem_limit": "40g",
+        "gpu_frac": 0.06,   # fallback only: the capacity check reads mem_gib
+        # the process at its peak, at any recording length: bf16 weights plus one 5-min
+        # window (3.5-4.7 GiB reserved by PyTorch, up to 153 min; GB10 and RTX PRO 6000,
+        # 2026-12) and the CUDA context. On unified-memory hosts the serving app caps
+        # PyTorch at mem_gib - 1 GiB (dockerctl)
+        "mem_gib": 7,
+        "mem_limit": "16g",  # host RAM: 3-5 GiB measured up to 153 min
         "concurrency": 1,   # one GPU job at a time (unified-memory discipline)
         "load_timeout": 5400,  # first start may build the serving image on the host
         "license": "CC-BY-4.0",
@@ -324,9 +332,9 @@ CATALOG: dict[str, dict] = {
                      "loops on crowded/degraded meeting audio where Whisper variants looped.",
         "weaknesses": "No speaker labels by itself (pair with the diarization model); "
                       "language is auto-detected per file, not per segment.",
-        "pitfalls": "Inputs longer than ~24 min automatically switch the model to local "
-                    "attention (handled by the serving app). First start builds the serving "
-                    "image (~10-20 min one-time).",
+        "pitfalls": "Recordings longer than 5 min are transcribed in overlapping 5-min "
+                    "windows (handled by the serving app), so memory stays flat at any length. "
+                    "First start builds the serving image (~10-20 min one-time).",
     },
     "pyannote-diarization-3-1": {
         "hf_id": "pyannote/speaker-diarization-3.1",

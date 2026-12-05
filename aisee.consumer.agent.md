@@ -221,10 +221,9 @@ at `/`. Model management (`POST /v1/models`, `DELETE /v1/models/{slug}`,
   `GET /v1/tasks/{id}/artifacts/<name>`, or all at once from `GET /v1/tasks/{id}/archive`
   (`transcript-<id>.zip`; diarize tasks get `diarize-<id>.zip`). Any task's full object
   downloads as `results-<id>.json` from `GET /v1/tasks/{id}/results`; the CLI equivalent
-  is `aisee task download <id> [-o DIR]`. On unified-memory hosts,
-  transcribing recordings of tens of minutes while a large vision model is resident can fail
-  with "ASR engine connection failed" (the memory pool ran out; the host stays healthy) -
-  retry once the vision model idle-unloads, or ask the operator to stop it first.
+  is `aisee task download <id> [-o DIR]`. Recording length does not change the memory a
+  transcription needs (the ASR engine works in overlapping 5-minute windows), so long
+  recordings run next to a resident vision model.
 
 ## Limitations
 
