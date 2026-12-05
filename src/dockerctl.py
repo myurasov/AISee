@@ -124,9 +124,10 @@ def health_url(entry: dict) -> str:
 def _jit_cache_args(image: str) -> list[str]:
     """docker-run args that keep kernel caches across container recreation.
 
-    Persists Triton kernels and vLLM's FlashInfer autotune results (files their runtimes
-    write atomically) and the CUDA driver's PTX JIT cache; vLLM's torch.compile cache stays
-    inside the container. Measured on a GB10 with Nemotron NVFP4: engine init 207 -> 44 s,
+    Persists Triton kernels, FlashInfer's JIT kernels and vLLM's FlashInfer autotune results
+    (files their runtimes write atomically) and the CUDA driver's PTX JIT cache; vLLM's
+    torch.compile cache stays inside the container. Measured on a GB10 with Nemotron NVFP4:
+    engine init 207 -> 44 s,
     and its first request after a load ~140 s -> seconds (vLLM's FlashAttention ships no
     SASS for the GB10's sm_121, so the driver compiles its PTX on first use). Discrete
     Blackwell cards get native SASS (the CUDA cache stays empty) but still reuse Triton
@@ -153,6 +154,9 @@ def _jit_cache_args(image: str) -> list[str]:
     return ["-v", f"{jit}:/aisee-jit",
             "-e", "TRITON_CACHE_DIR=/aisee-jit/triton",
             "-e", "VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR=/aisee-jit/flashinfer-autotune",
+            # FlashInfer's own JIT kernels (its cache lives under <base>/.cache/flashinfer):
+            # the qwen4 image compiles its Gated DeltaNet kernels there on every start otherwise
+            "-e", "FLASHINFER_WORKSPACE_BASE=/aisee-jit",
             "-e", "CUDA_CACHE_PATH=/aisee-jit/cuda",
             # one model writes ~55-125 MB (Nemotron, Cosmos3-Nano); the cap bounds what
             # all models on one image build accumulate in their shared directory
