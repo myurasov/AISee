@@ -803,9 +803,25 @@ class Core:
         n = self.store.requeue_stale()
         if n:
             print(f"aisee: requeued {n} task(s) interrupted by a previous shutdown", flush=True)
+        self._stop_superseded_audio()  # before any worker can send them a job
         threading.Thread(target=self._dispatcher, daemon=True).start()
         threading.Thread(target=self._reaper, daemon=True).start()
         threading.Thread(target=self._prune_jit, daemon=True).start()
+
+    @staticmethod
+    def _stop_superseded_audio() -> None:
+        # an audio container still running a build an earlier release made serves that
+        # release's app (audio-nemo:1: whole files, memory growing with the length); stop it,
+        # so the next job starts the current build - a few seconds for these small models
+        try:
+            for entry in registry.list_installed():
+                live = dockerctl.container_image(entry["slug"])
+                if live in catalog.SUPERSEDED_AUDIO_BUILDS and live != entry.get("image"):
+                    dockerctl.stop_model(entry["slug"])
+                    print(f"aisee: stopped {entry['slug']}: it ran {live}, superseded by "
+                          f"{entry.get('image')}", flush=True)
+        except Exception as e:  # noqa: BLE001 - housekeeping must never break startup
+            print(f"aisee: superseded audio check skipped ({e})", flush=True)
 
     @staticmethod
     def _prune_jit() -> None:
@@ -853,7 +869,8 @@ class Core:
                 self._process(task)
             except Exception as e:  # never kill the worker on a task error
                 self.store.update(task["id"], status="failed",
-                                  error={"message": str(e)[:2000], "hint": ""})
+                                  error={"message": str(e)[:2000],
+                                         "hint": str(getattr(e, "hint", "") or "")[:1000]})
             finally:
                 self._cancel.discard(task["id"])  # a hint no check consumed (abandoned start)
 
@@ -1340,25 +1357,9 @@ class Core:
             self._progress(tid, "preparing_media",
                            f"extracting audio lane {i + 1}/{len(lanes)} ({ln['label']})")
             wavs.append((ln, audio.extract_lane(path, ln, work_dir / f"lane{i}.wav")))
-        # long-form audio next to a resident large VLM starves a unified-memory host:
-        # the ASR/alignment transient (tens of GB, far above the engines' mem_gib)
-        # plus a ~96 GiB resident drove the GB10 into NVRM alloc failures, an OOM
-        # kill, and an unreachable host twice on 2026-08-10. Fail fast with the
-        # documented schedule-them-apart rule instead of wedging the box.
-        total_s = max((audio.wav_duration(w) for _, w in wavs), default=0.0)
-        prof = registry.gpu_profile()
-        if prof["unified"] and total_s > 900:
-            big = [e["slug"] for e in registry.list_installed()
-                   if e.get("modality", "vision") == "vision"
-                   and float(e.get("mem_gib") or 0) >= 30
-                   and dockerctl.container_state(e["slug"]) == "running"]
-            if big:
-                raise RuntimeError(
-                    f"not transcribing {total_s / 60:.0f} min of audio while a large "
-                    f"vision model is resident ({', '.join(big)}): on unified memory "
-                    "the long-form audio transient plus the resident model starves "
-                    "the host. Stop the vision model (or wait for idle-unload) and "
-                    "retry; clips under 15 min co-reside fine.")
+        # no length limit beside a resident vision model: the ASR app's memory is flat at
+        # any length (5-min windows) and capped on unified-memory hosts, and the diarizer's
+        # GPU peak (~4.5 GiB) does not grow with the length either
         # factual dedup only (no interpretation): BIT-identical lanes (equal PCM
         # hashes) are not processed twice; similar-but-distinct lanes never merge
         first_by_hash: dict[str, str] = {}

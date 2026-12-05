@@ -342,11 +342,26 @@ def _start_audio_model(entry: dict, hf_token: str | None = None) -> None:
         "-v", f"{paths.hf_cache()}:/hf-cache",
         "-p", f"{port}:{port}",
     ]
+    if entry.get("engine") == "nemo-asr" and _unified():
+        # the GPU pool is the host's RAM: cap the ASR's PyTorch allocator at its mem_gib less
+        # ~1 GiB of CUDA context, so a job that outgrows it fails with an out-of-memory error
+        # instead of starving the host (an uncapped one froze a GB10 until power-cycled)
+        cap = max(2.0, float(entry.get("mem_gib") or 7) - 1.0)
+        args += ["-e", f"ASR_MEM_CAP_GIB={cap:g}"]
     if hf_token:
         args += ["-e", f"HF_TOKEN={hf_token}", "-e", f"HUGGING_FACE_HUB_TOKEN={hf_token}"]
     args += [entry["image"], "python", "/app/app.py",
              "--port", str(port), "--model", entry["hf_id"]]
     _run(args)
+
+
+def _unified() -> bool:
+    """True on unified-memory hosts (GB10 class); False when the GPU cannot be read."""
+    try:
+        from . import registry  # lazy: registry pulls in more than dockerctl needs
+        return bool(registry.gpu_profile()["unified"])
+    except Exception:  # noqa: BLE001 - no GPU view: no cap
+        return False
 
 
 def apply_image_patches(entry: dict, wait_s: int = 150) -> bool:

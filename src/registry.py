@@ -106,9 +106,17 @@ def _upgrade_image(entry: dict) -> dict:
     # image rolls back; and off-catalog installs (incl. entries dropped outright, like
     # Holo1.5), which were validated - if at all - on the image they were installed with.
     cat = catalog.known(entry.get("slug"))
-    if (not entry.get("image_pinned") and cat.get("image") == catalog.DEFAULT_IMAGE
+    if entry.get("image_pinned"):
+        return entry
+    if (cat.get("image") == catalog.DEFAULT_IMAGE
             and entry.get("image") in catalog.LEGACY_DEFAULT_IMAGES):
         entry["image"] = catalog.DEFAULT_IMAGE
+    old = catalog.SUPERSEDED_AUDIO_BUILDS.get(entry.get("image"))
+    if old is not None and cat.get("image") and cat.get("engine") == entry.get("engine"):
+        # a local audio build of an earlier release: the current build, and the settings the
+        # old one installed (unless edited since) follow the catalog
+        entry["image"] = cat["image"]
+        entry.update({k: cat[k] for k, v in old.items() if entry.get(k) == v and k in cat})
     return entry
 
 

@@ -132,6 +132,15 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   container that was already running when you upgraded keeps its old image until it is
   recreated - `model list` shows `(still on <image>)`; `model stop <slug>` switches it on
   the next query (models with `idle_timeout = 0` never switch by themselves).
+- ASR serving build: upgrading from 1.1.0b2 or earlier moves the ASR model from
+  `aisee/audio-nemo:1` (whole files, fp32) to a new local build, `aisee/audio-nemo:2` (bf16,
+  5-minute windows); installed entries follow unless pinned with `--image`, and an entry's
+  `mem_limit` still at the old default (40g) becomes 16g. When the API starts it stops a
+  running container of the old build, so no job reaches the old app; the next transcription
+  builds the new image - run `model start parakeet-tdt-0-6b-v3` after upgrading to build it
+  ahead (under a minute where Docker's BuildKit reuses the old build's layers; 17 min on a
+  host with Docker's containerd image store and no buildx; ~10-20 min on a host that never
+  built the old one).
 - Pinning / rollback: `--image I` at install pins a model to I (`(pinned)` in the install
   output). A reinstall recomputes every setting and drops hand edits (e.g. a tuned
   `max_images`), and a reinstall without `--image` unpins. To pin or roll back WITHOUT
@@ -223,10 +232,13 @@ CPU fallback); pyannote weights are HF-gated - the HF_TOKEN account must accept 
 forms on speaker-diarization-3.1, segmentation-3.0, AND wespeaker-voxceleb-resnet34-LM. The
 first model installed per capability becomes `defaults.default_transcribe_model` /
 `default_diarize_model`. Audio containers run with a hard RAM cap (mem_limit in the model
-TOML; ASR 40g - long-form timestamp alignment peaks ~16 GB on a 79-min file) and a high
-oom-score-adj, so under memory pressure THEY die (task fails cleanly, container restarts)
-rather than the host or the VLM. On unified-memory hosts do not schedule hour-scale
-transcriptions while a big vision model is resident - stop it or let it idle-unload first.
+TOML; 16g each) and a high oom-score-adj, so under memory pressure THEY die (task fails
+cleanly, container restarts) rather than the host or the VLM. The ASR app's GPU memory does
+not grow with the recording (bf16, 5-minute windows: peak ~3.4 GiB in PyTorch, ~4.2 GiB for
+the process, up to 2.5 hours, inside its 7 GiB mem_gib), so hour-scale transcriptions run
+next to a resident vision model; on unified-memory hosts AISee also caps its PyTorch
+allocator at mem_gib - 1 GiB (ASR_MEM_CAP_GIB), so a runaway job fails with "GPU out of
+memory" (task `error.hint` says what to free) instead of starving the host.
 
 ## Sizing models per GPU (context, image budgets, memory)
 

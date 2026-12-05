@@ -110,7 +110,9 @@ More examples:
 Video can be sent as sampled frames (`--frames N` spread evenly, or `--fps R`) or as the video
 itself (`--native`, for models that support it). `--context "..."` / `--context-file f.txt`
 passes background the model can't see in the pixels ("the left panel is the scene tree").
-`--no-wait` prints the task id and returns; `aisee task show <id>` polls it later.
+`--no-wait` prints the task id and returns; `aisee task show <id>` polls it later. The task id,
+progress, timing summaries and `FAILED:` lines (plus a `hint:` when the server has one) go to
+stderr, so stdout holds only the answer, JSON or transcript - safe to redirect or parse.
 
 ## Installing Models
 
@@ -142,7 +144,7 @@ locally built images. Installing by slug applies the serving flags each one need
 | `cosmos-reason2-8b` | 66 GiB | 256k | temporal / physical video reasoning |
 | `cosmos3-nano` | 72 GiB | 256k | video reasoning with correct OCR; ~9 min cold load; omni serving image |
 | `cosmos3-super` | 102 GiB | 256k/128k | the 64B omnimodel's 32B Reasoner tower only (no generation); 256k on GB10, 128k on 96 GB; ~130 GB first download; needs a vLLM >= 0.24 image |
-| `parakeet-tdt-0.6b-v3` | 7 GiB | audio | ASR default: 25 languages incl. Russian, word timestamps, 12-87x realtime, no hallucination loops |
+| `parakeet-tdt-0.6b-v3` | 7 GiB | audio | ASR default: 25 languages incl. Russian, word timestamps, 40-320x realtime, no hallucination loops |
 | `pyannote/speaker-diarization-3.1` | 4 GiB | audio | diarization default: unbounded speaker count, ~25x realtime (HF-gated: accept 3 repo licenses) |
 
 **Retired in 1.1.0b1** (benchmarked against the Qwen3.5 family and replaced):
@@ -199,7 +201,12 @@ logs/default, the same registry TOMLs, idle-timeout unload, and auto-load on fir
 identically. They differ in serving: instead of vLLM they run small FastAPI apps in locally
 built images (`aisee/audio-nemo`, `aisee/audio-pyannote`; built automatically from
 `res/serving/` on the first start, ~10-20 min one-time), sized honestly (7 + 4 GiB) so
-they co-reside comfortably next to a vision model. Both containers
+they co-reside comfortably next to a vision model. The ASR app keeps that size at any
+recording length: bf16 weights, word timestamps without NeMo's alignment buffers, and long
+recordings in overlapping 5-minute windows (peak ~3.4 GiB in PyTorch, ~4.2 GiB for the
+process, up to 2.5 hours; the same word error rate as whole-file transcription). On
+unified-memory hosts its PyTorch allocator is also capped at its `mem_gib` less 1 GiB, so a
+runaway job fails with an error instead of starving the host. Both containers
 GPU-gate at startup: if inference is not actually running on CUDA (the classic ARM64 failure
 mode is a silent CPU fallback), the container exits loudly instead of serving 30-120x slower.
 The first model installed for a capability becomes that capability's default

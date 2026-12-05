@@ -99,6 +99,10 @@ models; unset = the host default), `--no-wait` (print task
 id, poll later), `--server URL`, `--token T`. Transcribe flags: `--diarize` (add per-lane
 speaker attribution), `--diarize-model` (diarizer slug), `--min-speakers/--max-speakers/--num-speakers` (per-lane diarization
 hints - pass them when the count is roughly known), `--format text|json|srt|vtt`.
+The task id, progress lines, timing summaries and `FAILED:` lines (with a `hint:` line when
+there is one) go to stderr; stdout carries only the answer, verdict JSON or transcript, so it
+can be redirected or parsed as is. Exit codes: 0 done (assert/watch: 1 when the verdict
+fails), 2 failed, 3 canceled.
 
 ## Using the REST API
 
@@ -124,7 +128,8 @@ GET  /v1/tasks/{id}   poll every 2-5 s until status is done | failed | canceled
 Task statuses walk `queued -> preparing_media -> model_loading (cold model only) -> running ->
 done`. `progress` carries a human-readable step, and for `watch` a chunk counter. `timings`
 splits `model_load_s` / `media_prep_s` / `inference_s` and, once terminal, includes `total_s`
-(wall-clock seconds from submission to finish). On `failed`, read `error.message`.
+(wall-clock seconds from submission to finish). On `failed`, read `error.message`, and
+`error.hint` when it is not empty (what to do about it).
 
 **Thinking (`thinking`):** each model's `Thinking:` line in describe gives its class -
 always-on reasoning models think on every call and cannot be switched off; models marked
@@ -224,10 +229,10 @@ at `/`. Model management (`POST /v1/models`, `DELETE /v1/models/{slug}`,
   `GET /v1/tasks/{id}/artifacts/<name>`, or all at once from `GET /v1/tasks/{id}/archive`
   (`transcript-<id>.zip`; diarize tasks get `diarize-<id>.zip`). Any task's full object
   downloads as `results-<id>.json` from `GET /v1/tasks/{id}/results`; the CLI equivalent
-  is `aisee task download <id> [-o DIR]`. On unified-memory hosts,
-  transcribing recordings of tens of minutes while a large vision model is resident can fail
-  with "ASR engine connection failed" (the memory pool ran out; the host stays healthy) -
-  retry once the vision model idle-unloads, or ask the operator to stop it first.
+  is `aisee task download <id> [-o DIR]`. Recording length does not change the memory a
+  transcription needs (the ASR engine works in overlapping 5-minute windows), so long
+  recordings run next to a resident vision model; if the GPU is out of memory anyway, the task
+  fails with "GPU out of memory ..." and `error.hint` says what to free.
 
 ## Limitations
 
