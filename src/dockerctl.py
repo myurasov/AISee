@@ -372,19 +372,27 @@ def stop_model(slug: str) -> None:
     _run(["rm", "-f", container_name(slug)], check=False)
 
 
+def host_free_gib() -> float | None:
+    """MemAvailable of the host, in GiB (None when /proc/meminfo cannot be read)."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                if k == "MemAvailable":
+                    return float(v.split()[0]) / 1048576.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def gpu_free_gib(unified: bool) -> float | None:
     """What is ACTUALLY free for a new model right now, in GiB.
 
     Unified memory (GB10 class): the GPU pool is system RAM -> MemAvailable.
     Discrete: total - used from nvidia-smi."""
+    if unified:
+        return host_free_gib()
     try:
-        if unified:
-            mi = {}
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    k, _, v = line.partition(":")
-                    mi[k] = v
-            return float(mi["MemAvailable"].split()[0]) / 1048576.0
         out = subprocess.run(
             ["nvidia-smi", "--query-gpu=memory.total,memory.used",
              "--format=csv,noheader,nounits"],

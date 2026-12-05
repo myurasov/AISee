@@ -91,6 +91,14 @@ def known(slug: str) -> dict:
     return CATALOG.get(slug) or RETIRED.get(slug) or {}
 
 
+def host_mem_gib(entry: dict) -> float:
+    """Host RAM a model keeps outside its GPU slice (Qwen4's n-gram embedding table): the
+    TOML's own host_mem_gib when set, else the catalog's - decided at use."""
+    if "host_mem_gib" in entry:
+        return float(entry["host_mem_gib"] or 0)
+    return float(known(entry.get("slug", "")).get("host_mem_gib") or 0)
+
+
 def video_loader(entry: dict) -> str:
     """The vLLM video loader an installed entry pins ("" = vLLM's choice): the TOML's own
     video_loader when set, else the catalog's - decided at use, not frozen at install."""

@@ -518,7 +518,10 @@ class Core:
 
         def gib(e: dict) -> float:
             raw = float(e.get("mem_gib") or (e.get("gpu_frac") or 0) * total)
-            return min(raw, cap * total)  # a host can only ever give cap x total
+            raw = min(raw, cap * total)  # a host can only ever give cap x total
+            # unified memory: a model's host-RAM tables (Qwen4's n-gram embeddings) come out
+            # of the same pool as its GPU slice
+            return raw + (catalog.host_mem_gib(e) if prof["unified"] else 0.0)
         others = [e for e in registry.list_installed()
                   if e["slug"] != entry["slug"]
                   and dockerctl.container_state(e["slug"]) == "running"]
@@ -556,6 +559,13 @@ class Core:
                     f"not starting '{entry['slug']}': audio job(s) in progress on "
                     f"{', '.join(busy)} and a large model cold-load would starve them "
                     "(unified memory). Retry after they finish.")
+        host_need = catalog.host_mem_gib(entry)
+        host_free = dockerctl.host_free_gib() if host_need and not prof["unified"] else None
+        if host_free is not None and host_need > host_free - 4.0:
+            raise RuntimeError(
+                f"not starting '{entry['slug']}': it keeps ~{host_need:.0f} GiB in host RAM "
+                f"besides its GPU slice, but only ~{host_free:.0f} GiB of host RAM is "
+                "available (4 GiB kept free). Free host memory first.")
         free_now = dockerctl.gpu_free_gib(prof["unified"])
         if free_now is not None and need > free_now - margin:
             raise RuntimeError(
