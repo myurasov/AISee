@@ -82,6 +82,33 @@ CREATE TABLE IF NOT EXISTS model_usage (slug TEXT PRIMARY KEY, last_used REAL);
 """
 
 
+class TaskError(RuntimeError):
+    """A task failure with advice for the caller (the task's error.hint)."""
+
+    def __init__(self, message: str, hint: str = ""):
+        super().__init__(message)
+        self.hint = hint
+
+
+def watch_chunks_hint(dur: float, fps: float, native: bool, max_images: int,
+                      frames: int, chunk_set: bool) -> str:
+    """How a watch over more than 64 chunks fits: AISee never sizes chunks by itself
+    (owner, 2026-12-05), so the error names the settings that keep the requested fps."""
+    cs = dur / 64
+    cs = math.ceil(cs / 5) * 5 if cs > 5 else math.ceil(cs)  # a round chunk length
+    n = math.ceil(dur / cs)
+    slower = math.floor(64 * frames / dur * 10) / 10  # fps that fits the default chunking
+    alt = (f" Or lower fps to {slower:g} or less, or split the video." if not chunk_set
+           and slower >= 0.1 else " Or split the video.")
+    if native:
+        sf = math.ceil(fps * cs)
+        return (f"To keep {fps:g} fps, pass chunk_seconds={cs:g} with server_frames={sf} ({n} "
+                f"chunks; CLI: --chunk-seconds {cs:g} --server-frames {sf}). The frames of a "
+                f"chunk share one pixel budget, so each frame gets smaller." + alt)
+    return (f"Pass chunk_seconds={cs:g} ({n} chunks of up to {max_images} frames, so about "
+            f"{min(fps, max_images / cs):.1f} fps reach the model)." + alt)
+
+
 class TaskStore:
     def __init__(self, db_path: Path):
         db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1161,7 +1188,12 @@ class Core:
         if n > 1 and dur - (n - 1) * chunk_seconds < max(1.0 / fps, 0.5):
             n -= 1
         if n > 64:
-            raise RuntimeError(f"watch: {n} chunks > 64 - raise chunk_seconds or lower fps")
+            raise TaskError(
+                f"watch: {n} chunks > 64 - {dur / 60:.0f} min at {fps:g} fps in "
+                f"{chunk_seconds:g}-s chunks",
+                watch_chunks_hint(dur, fps, native, int(entry["max_images"]),
+                                  server_frames if native else int(entry["max_images"]),
+                                  bool(p.get("chunk_seconds"))))
 
         port, hf_id = entry["port"], entry["hf_id"]
         concurrency = max(1, int(entry.get("concurrency", 1)))

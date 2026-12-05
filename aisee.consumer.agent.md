@@ -191,7 +191,10 @@ at `/`. Model management (`POST /v1/models`, `DELETE /v1/models/{slug}`,
   `watch`: it chunks the video so every chunk gets the full frame budget - chunk length is
   frame budget / fps (96 s per chunk at fps=1 on a 96-frame model; sparser fps means longer
   chunks), up to 64 chunks (~100 min at fps=1) per call - raise `chunk_seconds` or lower
-  `fps` for longer clips. On the Qwen3-VL/Cosmos family every sampled frame reaches the
+  `fps` for longer clips; to keep a high fps, raise `chunk_seconds` and `server_frames`
+  together (a watch over 64 chunks fails with a hint naming both: 1 h at 5 fps takes 60 and
+  300, measured to run beside a 1-hour transcription on a GB10 and on a 96 GB card). On the
+  Qwen3-VL/Cosmos family every sampled frame reaches the
   model and the frames of one request share one pixel budget (a full 96-frame chunk of 1080p
   video gets ~672x384 per frame) - lower `server_frames` (frames per chunk, default the
   model's frame budget) when per-frame detail matters more than coverage. Chunks queue
