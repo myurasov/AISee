@@ -74,6 +74,8 @@ def fit_max_model_len(cat: dict, profile: dict, gpu_frac: float,
     if extra_args and "fp8" in extra_args:
         kv_128k = kv_128k / 2.0
     budget = profile["mem_gib"] * gpu_frac - weights - catalog.ACTIVATION_HEADROOM_GIB
+    if profile.get("unified"):
+        budget -= catalog.host_mem_gib(cat)  # inside the fraction there (see install)
     native = int(cat.get("ctx_native", catalog.DEFAULT_MAX_MODEL_LEN))
     for cand in [native] + [c for c in catalog.CONTEXT_CANDIDATES if c < native]:
         if kv_128k * cand / 131072.0 <= budget:
@@ -173,16 +175,20 @@ def install(name: str, *, image: str | None = None, gpu_frac: float | None = Non
     mem_gib = cat.get("mem_gib") or catalog.mem_requirement_gib(cat)
     cap = (catalog.UNIFIED_CAPACITY_BUDGET if profile["unified"]
            else catalog.GPU_FRAC_DISCRETE)
+    # unified memory: host-RAM tables (Qwen4's pinned n-gram embeddings) come out of the same
+    # pool, and vLLM counts them against its --gpu-memory-utilization share (GB10: KV cache
+    # -12 GiB at mem_gib alone)
+    host = catalog.host_mem_gib(cat) if profile["unified"] else 0.0
     if gpu_frac is not None:
         frac = gpu_frac
     elif mem_gib:
-        frac = round(min(cap, mem_gib / profile["mem_gib"]), 3)
+        frac = round(min(cap, (mem_gib + host) / profile["mem_gib"]), 3)
     else:
         frac = cat.get("gpu_frac", profile["gpu_frac"])
     if mem_gib:
         # record what THIS host actually grants (frac x its memory): the catalog
         # number can exceed a smaller GPU and would misreport in list/capacity math
-        mem_gib = round(min(mem_gib, frac * profile["mem_gib"]), 1)
+        mem_gib = round(min(mem_gib, frac * profile["mem_gib"] - host), 1)
     args = list(extra_args if extra_args is not None else cat.get("extra_args", []))
     # CUDA-graph capture is unstable/slow on unified-memory (GB10-class) systems, so they
     # serve eager; discrete GPUs keep graphs (measured 3-4x faster decode on RTX PRO 6000)

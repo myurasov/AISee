@@ -199,7 +199,10 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   48 GiB GPU slice it keeps its 20B n-gram embedding table (~19 GiB) pinned in host RAM: the
   catalog's `host_mem_gib` (a model TOML's own `host_mem_gib = N` overrides it) is counted when
   the model starts - against free host RAM on a discrete GPU, against the shared pool on a
-  unified one - and the start is refused when it does not fit. Its container gets
+  unified one - and the start is refused when it does not fit. On a unified host vLLM counts
+  the pinned table against its `--gpu-memory-utilization` share, so install sizes that share
+  as `(mem_gib + host_mem_gib) / pool` (GB10: 0.568, not 0.401, which left the KV cache at
+  -12 GiB). Its container gets
   `PYTORCH_CUDA_ALLOC_CONF=pinned_max_round_threshold_mb:1024` from the catalog's `env` (torch
   would otherwise round the table up to 32 GiB); a model TOML's own `env = { NAME = "value" }`
   table replaces the catalog's (then `model stop <slug>`).

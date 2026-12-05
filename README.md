@@ -174,7 +174,8 @@ dense-KV `cosmos3-super` (128k there); a **48 GB** card fits the models with up 
 of weights (`qwen3-5-9b`, `cosmos-reason2-8b`, `cosmos3-nano`, the FP8 `qwen4-35b-a3b`), while
 the big BF16 Qwens (52-67 GiB weights) do not fit at all (install warns). `qwen4-35b-a3b` also
 keeps ~23 GiB of host RAM outside its GPU slice (mostly its n-gram table): the start check counts it
-against free host RAM on discrete GPUs and against the shared pool on unified ones. A model start
+against free host RAM on discrete GPUs and against the shared pool on unified ones, where its
+serving fraction includes the table (vLLM counts it there). A model start
 is refused up front - with a GiB message - when the requirement does not fit next to the
 already-running models (plus a system reserve), or when the GPU's actually-free memory says
 otherwise (measured margins: a large load must leave 10 GiB free on unified hosts, audio
