@@ -130,13 +130,13 @@ def _jit_cache_args(image: str) -> list[str]:
     and its first request after a load ~140 s -> seconds (vLLM's FlashAttention ships no
     SASS for the GB10's sm_121, so the driver compiles its PTX on first use). Discrete
     Blackwell cards get native SASS (the CUDA cache stays empty) but still reuse Triton
-    kernels: Cosmos3-Nano's first request on an RTX PRO 6000 ~10 s -> ~1.5 s. NGC vLLM and
-    vllm-omni images only (they run as root and bake nothing at these paths). Keyed by
-    image id, so a re-pushed tag never reuses kernels built against another stack. Best
-    effort: any failure just means a re-JIT. Tuning picks persist until the directory is
-    removed (`sudo rm -rf ~/.aisee/cache/jit`); directories of image builds no longer on the
-    host are pruned when the API starts (prune_jit_caches)."""
-    if not image.startswith(("nvcr.io/nvidia/vllm", "vllm/vllm-omni")):
+    kernels: Cosmos3-Nano's first request on an RTX PRO 6000 ~10 s -> ~1.5 s. NGC vLLM,
+    vllm-omni and upstream vllm-openai images only (they run as root and bake nothing at
+    these paths). Keyed by image id, so a re-pushed tag never reuses kernels built against
+    another stack. Best effort: any failure just means a re-JIT. Tuning picks persist until
+    the directory is removed (`sudo rm -rf ~/.aisee/cache/jit`); directories of image builds
+    no longer on the host are pruned when the API starts (prune_jit_caches)."""
+    if not image.startswith(("nvcr.io/nvidia/vllm", "vllm/vllm-omni", "vllm/vllm-openai")):
         return []
     try:
         r = _run(["image", "inspect", "-f", "{{.Id}}", image], check=False)
@@ -246,6 +246,16 @@ def _eager_load(entry: dict) -> bool:
     return largest is not None and largest <= EAGER_LOAD_MAX_SHARD_GIB
 
 
+def _entrypoint(image: str) -> list[str]:
+    """The image's ENTRYPOINT ([] when it has none or cannot be read)."""
+    r = _run(["image", "inspect", "-f", "{{json .Config.Entrypoint}}", image], check=False)
+    try:
+        ep = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        return []
+    return ep if isinstance(ep, list) else []
+
+
 def start_model(entry: dict, hf_token: str | None = None) -> None:
     """(Re)create and start the container. Non-blocking: readiness is wait_ready()."""
     if entry.get("engine", "vllm") != "vllm":
@@ -286,6 +296,10 @@ def start_model(entry: dict, hf_token: str | None = None) -> None:
         # ("eager") 61 s cold / 40 s warm (Qwen3.8-27B, 2026-09-28). Other GPUs keep vLLM's
         # default; a strategy (or loader) set in extra_args wins
         serve += ["--safetensors-load-strategy", "eager"]
+    if _entrypoint(entry["image"])[-2:] == ["vllm", "serve"]:
+        # upstream vllm/vllm-openai images start `vllm serve` themselves (NGC and vllm-omni
+        # images take the whole command)
+        serve = serve[2:]
     _run(["rm", "-f", name], check=False)
     args = [
         "run", "-d", "--name", name, "--restart", "unless-stopped",
