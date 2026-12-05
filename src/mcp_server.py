@@ -110,9 +110,9 @@ async def assert_visual(media: list[str], expectation: str, model: str | None = 
 @mcp.tool()
 async def watch(video: str, question: str | None = None, expectation: str | None = None,
                 model: str | None = None, fps: float | None = None,
-                chunk_seconds: float | None = None, context: str | None = None,
-                max_tokens: int | None = None, thinking: bool | None = None,
-                wait: bool = True) -> dict:
+                chunk_seconds: float | None = None, server_frames: int | None = None,
+                context: str | None = None, max_tokens: int | None = None,
+                thinking: bool | None = None, wait: bool = True) -> dict:
     """Analyze a whole video chunk by chunk (use for videos longer than ~1 minute).
 
     Give exactly one of question (returns per-chunk findings + a synthesized answer) or
@@ -120,14 +120,17 @@ async def watch(video: str, question: str | None = None, expectation: str | None
     video: a host path or a 'sha256:<hex>' blob ref (see look). fps sets temporal
     resolution (default 2; 1 for overviews; 8-15 hunts flicker with targeted questions or
     expectations - above 2, free-form narration gets less reliable). A shorter
-    chunk_seconds gives each frame more detail. thinking: see look. Long videos take
-    minutes: pass wait=false to get a task_id immediately and poll get_task."""
+    chunk_seconds gives each frame more detail; server_frames caps the frames per chunk
+    (default: the model's frame budget). A watch takes at most 64 chunks: for a long video at
+    a high fps, raise chunk_seconds and server_frames together (the error names the values,
+    e.g. 1 h at 5 fps: chunk_seconds=60, server_frames=300). thinking: see look. Long videos
+    take minutes: pass wait=false to get a task_id immediately and poll get_task."""
     if bool(question) == bool(expectation):
         return {"error": "give exactly one of question / expectation"}
     return await _run(_query, "watch", [video],
                       {"question": question, "expectation": expectation,
                        "model": model, "fps": fps, "chunk_seconds": chunk_seconds,
-                       "context": context, "max_tokens": max_tokens,
+                       "server_frames": server_frames, "context": context, "max_tokens": max_tokens,
                        "thinking": thinking}, wait=wait)
 
 

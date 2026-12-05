@@ -30,7 +30,7 @@ default), `frames` / `fps` (video frame sampling), `native` (send the video itse
 sampled frames; video-capable models only), `context` (background the model cannot see in the
 pixels), `max_tokens`, `thinking` (bool; enables/disables chain-of-thought for models marked
 **Thinking: optional** in the model list below; default: the host's setting, `false` unless
-configured - each model's Thinking line states it; no effect on always-on reasoning models); `watch` adds `chunk_seconds` and `wait`.
+configured - each model's Thinking line states it; no effect on always-on reasoning models); `watch` adds `chunk_seconds`, `server_frames` and `wait`.
 
 Audio tools: `transcribe(media, diarize=false, min/max/num_speakers?, model?, diarize_model?, wait?)` and
 `diarize(media, min/max/num_speakers?, model?, wait?)`. Every audio track - and every
@@ -94,7 +94,9 @@ each reuse).
   budget / fps (96 s per chunk at fps=1 on a 96-frame model; sparser fps means longer
   chunks), up to 64 chunks (~100 min at fps=1) per call - raise `chunk_seconds` or lower
   `fps` for longer clips, or pass a shorter `chunk_seconds` for more detail per frame
-  (fewer frames per chunk, more chunks).
+  (fewer frames per chunk, more chunks). To keep a high fps over a long video, raise
+  `chunk_seconds` and `server_frames` (frames per chunk) together; a watch that needs more
+  than 64 chunks fails with a hint naming both values (1 h at 5 fps: 60 and 300).
   Chunks queue within one call, expect tens of seconds each. fps=1 suits "what happens";
   the default is 2 (the rate the Qwen3-VL/Cosmos family is trained at); 8-15 hunts
   flicker/glitches with targeted questions or expectations - above 2 fps that family's

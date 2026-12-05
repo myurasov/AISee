@@ -205,7 +205,9 @@ There is **no hard maximum video length** - only temporal resolution:
   `server_frames/fps` seconds so every chunk gets the full frame budget, up to 64 chunks per
   call (about 100 min at fps=1 with 96 s chunks - raise `chunk_seconds` or lower `fps` for
   longer clips, trading per-frame resolution or temporal resolution for reach; lower
-  `server_frames` for more detail per frame). A full-budget
+  `server_frames` for more detail per frame). To keep a high fps over a long video, raise
+  `chunk_seconds` and `server_frames` together: a watch that needs more than 64 chunks fails
+  with an `error.hint` naming both values (1 h at 5 fps: 60 and 300). A full-budget
   chunk is a big request; expect tens of seconds per chunk. The whole watch (all chunks +
   the final synthesis) must finish within the host's request_timeout (default 1 h).
 - Stills-only models (native video: no in the guide above) read a clip as a single frame - use
