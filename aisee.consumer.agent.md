@@ -99,6 +99,9 @@ models; unset = the host default), `--no-wait` (print task
 id, poll later), `--server URL`, `--token T`. Transcribe flags: `--diarize` (add per-lane
 speaker attribution), `--diarize-model` (diarizer slug), `--min-speakers/--max-speakers/--num-speakers` (per-lane diarization
 hints - pass them when the count is roughly known), `--format text|json|srt|vtt`.
+The task id, progress lines, timing summaries and `FAILED:` lines go to stderr; stdout
+carries only the answer, verdict JSON or transcript, so it can be redirected or parsed as is.
+Exit codes: 0 done (assert/watch: 1 when the verdict fails), 2 failed, 3 canceled.
 
 ## Using the REST API
 

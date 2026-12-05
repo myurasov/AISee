@@ -21,6 +21,16 @@ def _p(msg: str) -> None:
     print(msg, flush=True)
 
 
+def _e(msg: str) -> None:
+    """Task progress, summaries and failures go to stderr: stdout carries only the result."""
+    print(msg, file=sys.stderr, flush=True)
+
+
+def _failed(t: dict) -> None:
+    err = t.get("error") or {}
+    _e(f"FAILED: {err.get('message') or 'unknown error'}")
+
+
 def _listen_line() -> str:
     cfg = config.load()["api"]
     line = f"listening on {cfg['host']}:{cfg['port']}"
@@ -340,13 +350,13 @@ def cmd_query(args, kind: str) -> int:
     if args.no_wait:
         _p(tid)
         return 0
-    _p(f"task {tid}")
-    t = c.wait(tid, echo=lambda line: _p(f"  {line}"))
+    _e(f"task {tid}")
+    t = c.wait(tid, echo=lambda line: _e(f"  {line}"))
     if t["status"] == "failed":
-        _p(f"FAILED: {t['error']['message'] if t.get('error') else 'unknown error'}")
+        _failed(t)
         return 2
     if t["status"] == "canceled":
-        _p("canceled")
+        _e("canceled")
         return 3
     r = t["result"]
     timings = t.get("timings", {})
@@ -359,7 +369,7 @@ def cmd_query(args, kind: str) -> int:
     note = " ".join(filter(None, [f"inference {inf}s" if inf else "",
                                   f"model load {load}s" if load else ""]))
     if note:
-        _p(f"  ({note})")
+        _e(f"  ({note})")
     if kind == "assert" or (kind == "watch" and "pass" in r):
         return 0 if r.get("pass") else 1
     return 0
@@ -378,13 +388,13 @@ def cmd_transcribe(args) -> int:
     if args.no_wait:
         _p(tid)
         return 0
-    _p(f"task {tid}")
-    t = c.wait(tid, echo=lambda line: _p(f"  {line}"))
+    _e(f"task {tid}")
+    t = c.wait(tid, echo=lambda line: _e(f"  {line}"))
     if t["status"] != "done":
         if t["status"] == "failed":
-            _p(f"FAILED: {t['error']['message'] if t.get('error') else 'unknown error'}")
+            _failed(t)
             return 2
-        _p("canceled")
+        _e("canceled")
         return 3
     r = t["result"]
     if args.format == "json":
@@ -409,7 +419,7 @@ def cmd_transcribe(args) -> int:
         notes.append(f"{r['num_speakers']} speakers")
     if r.get("diarization_warning"):
         notes.append(f"WARNING: {r['diarization_warning']}")
-    _p(f"  ({'; '.join(notes)})")
+    _e(f"  ({'; '.join(notes)})")
     return 0
 
 
@@ -421,11 +431,14 @@ def cmd_diarize(args) -> int:
     if args.no_wait:
         _p(tid)
         return 0
-    _p(f"task {tid}")
-    t = c.wait(tid, echo=lambda line: _p(f"  {line}"))
+    _e(f"task {tid}")
+    t = c.wait(tid, echo=lambda line: _e(f"  {line}"))
     if t["status"] != "done":
-        _p(f"FAILED: {t['error']['message'] if t.get('error') else t['status']}")
-        return 2
+        if t["status"] == "failed":
+            _failed(t)
+            return 2
+        _e("canceled")
+        return 3
     _p(json.dumps(t["result"], indent=2))
     return 0
 
