@@ -153,8 +153,9 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   shard is at most 6 GiB (catalog shards are <= 5 GiB): eager holds a whole shard in RAM,
   outside the memory check. A strategy, `--load-format`, `--model-loader-extra-config` or
   `--config` in the model's `extra_args` switches it off. Other GPUs keep vLLM's default.
-- Kernel caches: models on NGC and vllm-omni images keep compiled Triton kernels,
-  FlashInfer autotune picks, and the CUDA driver's PTX JIT cache in
+- Kernel caches: models on NGC, vllm-omni and upstream vLLM (`vllm/vllm-openai`) images keep
+  compiled Triton kernels, FlashInfer's JIT kernels and autotune picks, and the CUDA driver's
+  PTX JIT cache in
   `~/.aisee/cache/jit/<image>-<id>/` (one directory per image build, root-owned, typically
   a few hundred MB; the CUDA part is capped at 1 GiB). On a GB10 they cut Nemotron's engine
   init from ~207 s to ~44 s and its first request after a load from ~140 s to seconds
@@ -191,6 +192,20 @@ start sees the healthy API); logs via `journalctl -u aisee-api`.
   `model stop <slug>` (`model install --arg` would replace the catalog's flags, not add to
   them). Models installed before their catalog entry existed (by HF id on 1.1.0a3) keep the
   flags they were installed with - reinstall them by slug to get the catalog's.
+- Qwen4 (`qwen4-35b-a3b`, added 2026-12; validated on an RTX PRO 6000 only): the FP8
+  checkpoint serves from vLLM's own `vllm/vllm-openai:qwen4` image (vLLM main - no vLLM
+  release or NGC image runs Qwen4 yet), so it does not follow the NGC default image. Thinking
+  works as on the Qwen3.5 family, and its catalog flags turn prefix caching on. Besides its
+  48 GiB GPU slice it keeps its 20B n-gram embedding table (~19 GiB) pinned in host RAM: the
+  catalog's `host_mem_gib` (a model TOML's own `host_mem_gib = N` overrides it) is counted when
+  the model starts - against free host RAM on a discrete GPU, against the shared pool on a
+  unified one - and the start is refused when it does not fit. On a unified host vLLM counts
+  the pinned table against its `--gpu-memory-utilization` share, so install sizes that share
+  as `(mem_gib + host_mem_gib) / pool` (GB10: 0.568, not 0.401, which left the KV cache at
+  -12 GiB). Its container gets
+  `PYTORCH_CUDA_ALLOC_CONF=pinned_max_round_threshold_mb:1024` from the catalog's `env` (torch
+  would otherwise round the table up to 32 GiB); a model TOML's own `env = { NAME = "value" }`
+  table replaces the catalog's (then `model stop <slug>`).
 - Remote equivalents exist over REST with the admin token:
   `POST /v1/models {"name": ...}`, `DELETE /v1/models/{slug}`,
   `POST /v1/models/{slug}/start|stop` - so a remote admin does not need ssh once the API
@@ -237,6 +252,7 @@ Measured components (fp8 KV is on by default for the Qwen and Cosmos families):
 | qwen3-6-35b-a3b | 67 | 2.5 | yes | 2200 | 256k |
 | qwen3-8-27b | 52 | 8 | yes | 2200 | 256k |
 | qwen3-5-9b | 18 | 4.5 (incl. MTP) | yes | 2200 | 256k |
+| qwen4-35b-a3b | 37 | 2.9 (incl. indexer) | yes | 2200 | 256k |
 | cosmos-reason2-8b | 17 | 17.5 | yes | 2200 | 256k |
 | cosmos3-nano | 32 | 14.5 | yes | 2200 | 256k |
 | cosmos3-super | 64 | 30.5 | yes | 2200 | 256k |
@@ -251,13 +267,15 @@ RTX PRO 6000 Blackwell -> 96, DGX Spark GB10 (unified) -> 120u, H200 -> 141:
 | qwen3-6-35b-a3b | - | - | - | - | - | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
 | qwen3-8-27b | - | - | - | - | - | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
 | qwen3-5-9b | - | 64k/26 | 256k/115 | 256k/115 | 256k/115 | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
+| qwen4-35b-a3b | - | - | - | - | 256k/115 | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
 | cosmos-reason2-8b | - | 32k/11 | 128k/55 | 128k/55 | 256k/115 | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
 | cosmos3-nano | - | - | - | 32k/11 | 128k/55 | 256k/115 | 256k/115 | 256k/115 | 256k/115 |
 | cosmos3-super | - | - | - | - | - | 64k/26 | 128k/55 | 256k/115 | 256k/115 |
 
 (No catalog vision model fits a 16 GB card. Computed with the exact install logic from the
 component table; audio models are not context-sized - parakeet needs ~7 GiB and pyannote
-~4 GiB on any GPU. The entries retired in 1.1.0b1 - the Qwen3-VL trio and Nemotron-Nano -
+~4 GiB on any GPU. `qwen4-35b-a3b` also needs ~23 GiB of host RAM on any GPU, and only its
+96 GB result is measured. The entries retired in 1.1.0b1 - the Qwen3-VL trio and Nemotron-Nano -
 keep the sizing they were installed with; README lists their successors.)
 
 **Changing the configuration.** Reinstall with overrides - reinstalling preserves the

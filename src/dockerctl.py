@@ -124,19 +124,20 @@ def health_url(entry: dict) -> str:
 def _jit_cache_args(image: str) -> list[str]:
     """docker-run args that keep kernel caches across container recreation.
 
-    Persists Triton kernels and vLLM's FlashInfer autotune results (files their runtimes
-    write atomically) and the CUDA driver's PTX JIT cache; vLLM's torch.compile cache stays
-    inside the container. Measured on a GB10 with Nemotron NVFP4: engine init 207 -> 44 s,
+    Persists Triton kernels, FlashInfer's JIT kernels and vLLM's FlashInfer autotune results
+    (files their runtimes write atomically) and the CUDA driver's PTX JIT cache; vLLM's
+    torch.compile cache stays inside the container. Measured on a GB10 with Nemotron NVFP4:
+    engine init 207 -> 44 s,
     and its first request after a load ~140 s -> seconds (vLLM's FlashAttention ships no
     SASS for the GB10's sm_121, so the driver compiles its PTX on first use). Discrete
     Blackwell cards get native SASS (the CUDA cache stays empty) but still reuse Triton
-    kernels: Cosmos3-Nano's first request on an RTX PRO 6000 ~10 s -> ~1.5 s. NGC vLLM and
-    vllm-omni images only (they run as root and bake nothing at these paths). Keyed by
-    image id, so a re-pushed tag never reuses kernels built against another stack. Best
-    effort: any failure just means a re-JIT. Tuning picks persist until the directory is
-    removed (`sudo rm -rf ~/.aisee/cache/jit`); directories of image builds no longer on the
-    host are pruned when the API starts (prune_jit_caches)."""
-    if not image.startswith(("nvcr.io/nvidia/vllm", "vllm/vllm-omni")):
+    kernels: Cosmos3-Nano's first request on an RTX PRO 6000 ~10 s -> ~1.5 s. NGC vLLM,
+    vllm-omni and upstream vllm-openai images only (they run as root and bake nothing at
+    these paths). Keyed by image id, so a re-pushed tag never reuses kernels built against
+    another stack. Best effort: any failure just means a re-JIT. Tuning picks persist until
+    the directory is removed (`sudo rm -rf ~/.aisee/cache/jit`); directories of image builds
+    no longer on the host are pruned when the API starts (prune_jit_caches)."""
+    if not image.startswith(("nvcr.io/nvidia/vllm", "vllm/vllm-omni", "vllm/vllm-openai")):
         return []
     try:
         r = _run(["image", "inspect", "-f", "{{.Id}}", image], check=False)
@@ -153,6 +154,9 @@ def _jit_cache_args(image: str) -> list[str]:
     return ["-v", f"{jit}:/aisee-jit",
             "-e", "TRITON_CACHE_DIR=/aisee-jit/triton",
             "-e", "VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR=/aisee-jit/flashinfer-autotune",
+            # FlashInfer's own JIT kernels (its cache lives under <base>/.cache/flashinfer):
+            # the qwen4 image compiles its Gated DeltaNet kernels there on every start otherwise
+            "-e", "FLASHINFER_WORKSPACE_BASE=/aisee-jit",
             "-e", "CUDA_CACHE_PATH=/aisee-jit/cuda",
             # one model writes ~55-125 MB (Nemotron, Cosmos3-Nano); the cap bounds what
             # all models on one image build accumulate in their shared directory
@@ -246,6 +250,16 @@ def _eager_load(entry: dict) -> bool:
     return largest is not None and largest <= EAGER_LOAD_MAX_SHARD_GIB
 
 
+def _entrypoint(image: str) -> list[str]:
+    """The image's ENTRYPOINT ([] when it has none or cannot be read)."""
+    r = _run(["image", "inspect", "-f", "{{json .Config.Entrypoint}}", image], check=False)
+    try:
+        ep = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        return []
+    return ep if isinstance(ep, list) else []
+
+
 def start_model(entry: dict, hf_token: str | None = None) -> None:
     """(Re)create and start the container. Non-blocking: readiness is wait_ready()."""
     if entry.get("engine", "vllm") != "vllm":
@@ -286,6 +300,10 @@ def start_model(entry: dict, hf_token: str | None = None) -> None:
         # ("eager") 61 s cold / 40 s warm (Qwen3.8-27B, 2026-09-28). Other GPUs keep vLLM's
         # default; a strategy (or loader) set in extra_args wins
         serve += ["--safetensors-load-strategy", "eager"]
+    if _entrypoint(entry["image"])[-2:] == ["vllm", "serve"]:
+        # upstream vllm/vllm-openai images start `vllm serve` themselves (NGC and vllm-omni
+        # images take the whole command)
+        serve = serve[2:]
     _run(["rm", "-f", name], check=False)
     args = [
         "run", "-d", "--name", name, "--restart", "unless-stopped",
@@ -295,6 +313,8 @@ def start_model(entry: dict, hf_token: str | None = None) -> None:
         "-p", f"{port}:{port}",
     ]
     args += _jit_cache_args(entry["image"])
+    for k, v in catalog.serving_env(entry).items():
+        args += ["-e", f"{k}={v}"]
     if hf_token:
         args += ["-e", f"HF_TOKEN={hf_token}", "-e", f"HUGGING_FACE_HUB_TOKEN={hf_token}"]
     args += [entry["image"]] + serve
@@ -358,19 +378,27 @@ def stop_model(slug: str) -> None:
     _run(["rm", "-f", container_name(slug)], check=False)
 
 
+def host_free_gib() -> float | None:
+    """MemAvailable of the host, in GiB (None when /proc/meminfo cannot be read)."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                if k == "MemAvailable":
+                    return float(v.split()[0]) / 1048576.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def gpu_free_gib(unified: bool) -> float | None:
     """What is ACTUALLY free for a new model right now, in GiB.
 
     Unified memory (GB10 class): the GPU pool is system RAM -> MemAvailable.
     Discrete: total - used from nvidia-smi."""
+    if unified:
+        return host_free_gib()
     try:
-        if unified:
-            mi = {}
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    k, _, v = line.partition(":")
-                    mi[k] = v
-            return float(mi["MemAvailable"].split()[0]) / 1048576.0
         out = subprocess.run(
             ["nvidia-smi", "--query-gpu=memory.total,memory.used",
              "--format=csv,noheader,nounits"],

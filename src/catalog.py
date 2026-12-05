@@ -11,6 +11,9 @@ DEFAULT_IMAGE = "nvcr.io/nvidia/vllm:26.08-py3"  # vLLM 0.27.1 (26.06 was 0.22.1
 # earlier defaults, still recorded in registry TOMLs on hosts installed before the bump;
 # the registry maps them to DEFAULT_IMAGE at read time so an upgrade reaches installed models
 LEGACY_DEFAULT_IMAGES = ("nvcr.io/nvidia/vllm:26.06-py3",)
+# vLLM's own build for Qwen4 (vLLM main, CUDA 13.2, amd64 + arm64) until a release and an NGC
+# image carry Qwen4MoeForConditionalGeneration; its ENTRYPOINT is already `vllm serve`
+QWEN4_IMAGE = "vllm/vllm-openai:qwen4"
 
 # Serving requirements are stated in absolute GiB (mem_gib) and adapted to the detected
 # GPU at install time (registry.gpu_profile / fit_max_model_len): the serving fraction is
@@ -89,6 +92,21 @@ def thinking_sampling(entry: dict) -> dict:
 def known(slug: str) -> dict:
     """Catalog data for an installed slug, retired entries included ({} off-catalog)."""
     return CATALOG.get(slug) or RETIRED.get(slug) or {}
+
+
+def serving_env(entry: dict) -> dict:
+    """Extra environment for a model's serving container: the TOML's own env table when
+    set, else the catalog's - decided at use."""
+    v = entry["env"] if "env" in entry else known(entry.get("slug", "")).get("env")
+    return {str(k): str(x) for k, x in (v or {}).items()}
+
+
+def host_mem_gib(entry: dict) -> float:
+    """Host RAM a model keeps outside its GPU slice (Qwen4's n-gram embedding table): the
+    TOML's own host_mem_gib when set, else the catalog's - decided at use."""
+    if "host_mem_gib" in entry:
+        return float(entry["host_mem_gib"] or 0)
+    return float(known(entry.get("slug", "")).get("host_mem_gib") or 0)
 
 
 def video_loader(entry: dict) -> str:
@@ -219,6 +237,52 @@ CATALOG: dict[str, dict] = {
                     "cache and ~1 min of load time; remove the --speculative-config pair from "
                     "extra_args (then model stop) to serve it plain. First install downloads "
                     "~19 GB.",
+    },
+    # ---- Qwen4 (2026-12): the Qwen3.6 shape (3 Gated DeltaNet layers per attention layer,
+    # MoE ~3B active, Qwen3-VL processors) with sparse attention (an indexer picks 2048 tokens
+    # per query; its own fp8 cache), a 2B MTP head and a 20B n-gram embedding table that vLLM
+    # keeps in HOST memory (host_mem_gib). Served FP8: BF16 needs 73 GB on the GPU plus 41 GB
+    # of host RAM. Its tokenizer is remote code; enable_thinking still switches thinking off
+    # (= reasoning_effort "off"; on means the template's default effort, "high").
+    # --trust-request-mm-kwargs: vLLM >= 0.31 rejects per-request mm_processor_kwargs
+    # (do_sample_frames, see UNIFORM_VIDEO_LOADER) without it. MTP stays off, as on the 3.6.
+    "qwen4-35b-a3b": {
+        "hf_id": "Qwen/Qwen4-35B-A3B-FP8",
+        "tokens_per_image": 2200,
+        "ctx_native": 262144,  # the checkpoint takes 1M; sized like the rest of the catalog
+        "image": QWEN4_IMAGE,
+        # 10 of 40 layers hold KV (2 KV heads x 256): 20 KiB/token BF16, as on the 3.6, plus
+        # the indexer's fp8 keys: 11.7 KB/token measured with an fp8 KV cache (RTX PRO 6000)
+        "weights_gib": 37, "kv_gib_128k": 2.9,
+        "mem_gib": 48,
+        "host_mem_gib": 20,
+        # the n-gram table is one 19 GiB pinned host tensor, which torch's pinned-memory allocator
+        # rounds up to a power of two (32 GiB) unless told otherwise; with this setting the engine
+        # process holds 22 GiB of host RAM instead of 37 (RTX PRO 6000)
+        "env": {"PYTORCH_CUDA_ALLOC_CONF": "pinned_max_round_threshold_mb:1024"},
+        "extra_args": ["--trust-remote-code", "--reasoning-parser", "qwen4",
+                       "--kv-cache-dtype", "fp8", "--attention-config.indexer_kv_dtype", "fp8",
+                       "--enable-prefix-caching", "--trust-request-mm-kwargs"],
+        "supports_native_video": True,
+        "video_loader": UNIFORM_VIDEO_LOADER,
+        "reasoning": False,
+        "thinking_toggle": True,
+        "load_timeout": 3600,
+        "license": "Apache-2.0",
+        "strengths": "Successor to qwen3-6-35b-a3b (Qwen4, 2026-12): the same MoE shape (~3B "
+                     "active params, thinking per call), served FP8 in ~48 GiB of GPU memory - "
+                     "about 30 GiB less than the 3.6, which leaves room for the audio models or "
+                     "a second model. Thinking off it matched the 3.6 on AISee's benchmark; "
+                     "thinking on it beat it on the public suites (0.89 vs 0.84) with about a "
+                     "third of the tokens, so thinking calls finish 2-3x sooner (a 3-minute "
+                     "watch: 25 s vs 170 s on an RTX PRO 6000). Faster image and video prefill.",
+        "weaknesses": "Counts objects less reliably than the 3.6 (most of its few losses on "
+                      "AISee's own items were counting questions); on those items it scored a "
+                      "little below the 3.6 (0.87 vs 0.89 thinking off, 0.91 vs 0.95 on).",
+        "pitfalls": "Holds ~23 GiB of host RAM besides the GPU slice (its n-gram table). Serves on "
+                    "vLLM's qwen4 image (vLLM main) with --trust-remote-code and "
+                    "--reasoning-parser qwen4. Validated on an RTX PRO 6000 only. First install "
+                    "downloads ~60 GB.",
     },
     "cosmos-reason2-8b": {
         "hf_id": "nvidia/Cosmos-Reason2-8B",
